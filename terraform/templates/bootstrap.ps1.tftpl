@@ -1,0 +1,35 @@
+<powershell>
+# ---------------------------------------------------------------------------
+# Minimal first-boot bootstrap ONLY. No AD here (brief: AD runs via SSM docs
+# that resume across reboots). This just makes the box reachable + time-synced
+# + correctly named, then gets out of the way.
+# ---------------------------------------------------------------------------
+$ErrorActionPreference = 'Continue'
+$log = 'C:\lab-bootstrap.log'
+function Log($m){ "$(Get-Date -Format o)  $m" | Out-File -Append $log }
+
+Log "bootstrap start for ${hostname}"
+
+# Time sync: Kerberos dies without it. UTC + w32time against the AWS time peer.
+try {
+  Set-TimeZone -Id 'UTC' -ErrorAction SilentlyContinue
+  w32tm /config /manualpeerlist:"169.254.169.123" /syncfromflags:manual /update | Out-Null
+  Restart-Service w32time -ErrorAction SilentlyContinue
+  w32tm /resync | Out-Null
+  Log "w32time configured"
+} catch { Log "w32time error: $_" }
+
+# Name the computer to match inventory (one reboot; SSM takes over afterwards).
+$current = $env:COMPUTERNAME
+if ($current -ne '${netbios}') {
+  try {
+    Rename-Computer -NewName '${netbios}' -Force -ErrorAction Stop
+    Log "renamed $current -> ${netbios}; rebooting"
+    # SSM agent reconnects after reboot; AD phases are driven from there.
+    Restart-Computer -Force
+  } catch { Log "rename error: $_" }
+}
+
+Log "bootstrap end"
+</powershell>
+<persist>true</persist>

@@ -1,0 +1,9 @@
+hostname,private_ip,os,instance_type,forest,domain,roles,public_ip,gui_needed
+nat,172.16.0.5,AmazonLinux2023,t3.micro,,,"NAT instance (outbound only); source/dest check disabled",yes,no
+wg-dc,172.16.1.10,Windows_Server-2022-Core,t3.small,worldgov,worldgov.local,"Forest root DC; DNS; Enterprise Admins",no,no
+cp-dc,172.16.2.10,Windows_Server-2022-Core,t3.small,worldgov,cipherpol.worldgov.local,"Child DC; DNS; AD CS (ESC3 template)",no,no
+cp-ci,172.16.3.11,Windows_Server-2022-Core,t3.small,worldgov,cipherpol.worldgov.local,"Jenkins LTS (weak admin creds) on :8080",no,no
+cp-adminsrv,172.16.2.11,Windows_Server-2022-Core,t3.small,worldgov,cipherpol.worldgov.local,"AppLocker GPO (bypassable); unconstrained delegation",no,no
+cp-mgmt,172.16.2.12,Windows_Server-2022-Full,t3.small,worldgov,cipherpol.worldgov.local,"DA logon session; Kerberoastable SQL svc acct; SQL Server 2019; DB link to wano-sql",no,yes
+wano-dc,172.16.4.10,Windows_Server-2022-Core,c7i-flex.large,wano,wano.local,"Forest root DC; DNS; SQL Server 2019 (wano-sql)",no,no
+cp-student,172.16.3.100,Windows_Server-2022-Full,t3.small,worldgov,cipherpol.worldgov.local,"Foothold / attacker box; STRONG password (attacker box)",yes,yes

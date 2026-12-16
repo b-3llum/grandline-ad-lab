@@ -1,0 +1,19 @@
+# Copy to terraform.tfvars and edit. terraform.tfvars is gitignored, so your
+# real values never get committed.
+
+# REQUIRED. Your own public IP as a /32. RDP to the cp-student box is allowed
+# from this address ONLY. There is no default - set yours here.
+# Find it with:  curl -s https://checkip.amazonaws.com
+# NEVER use 0.0.0.0/0 - this lab is deliberately vulnerable.
+my_home_ip = "203.0.113.10/32"   # <-- replace with YOUR.IP.HERE/32
+
+# Optional: AWS region. Defaults to us-east-1 (the tested region).
+# region = "us-east-1"
+
+# Optional: emails to receive the $25/$50/$75 budget alerts. Left empty, the
+# budget still tracks spend but sends no email.
+# budget_notification_emails = ["you@example.com"]
+
+# Phase-2 DNS switch. Leave false for the initial apply; flip to true and
+# re-apply once wg-dc is promoted (see README).
+use_dc_dns = false

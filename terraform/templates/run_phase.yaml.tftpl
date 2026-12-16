@@ -1,0 +1,32 @@
+schemaVersion: '2.2'
+description: >-
+  Lab generic phase launcher. Fetches the shared lib + the requested phase
+  script from S3, persists them to C:\lab\bin (so resume-on-boot tasks survive
+  the AD promotion reboots), then runs the phase. Idempotent: re-running a
+  finished phase is a no-op.
+parameters:
+  phaseScript:
+    type: String
+    description: Phase script file name, e.g. phase1_wg_dc.ps1
+    allowedPattern: '^[A-Za-z0-9_.-]+\.ps1$'
+mainSteps:
+  - action: aws:runPowerShellScript
+    name: runPhase
+    inputs:
+      timeoutSeconds: '3600'
+      runCommand:
+        - '$ErrorActionPreference = "Stop"'
+        - '$bucket = "${installer_bucket}"'
+        - '$region = "${region}"'
+        - 'New-Item -ItemType Directory -Force -Path C:\lab\bin | Out-Null'
+        - 'if (-not (Get-Command aws -ErrorAction SilentlyContinue)) {'
+        - '  Write-Host "installing AWS CLI v2"'
+        - '  Invoke-WebRequest -UseBasicParsing https://awscli.amazonaws.com/AWSCLIV2.msi -OutFile C:\lab\bin\awscli.msi'
+        - '  Start-Process msiexec.exe -ArgumentList "/i C:\lab\bin\awscli.msi /qn" -Wait'
+        - '  $env:Path += ";C:\Program Files\Amazon\AWSCLIV2\"'
+        - '}'
+        - '& aws s3 cp "s3://$bucket/lib/labcommon.ps1" C:\lab\bin\labcommon.ps1 --region $region'
+        - '$ps = "{{ phaseScript }}"'
+        - '& aws s3 cp "s3://$bucket/phases/$ps" "C:\lab\bin\$ps" --region $region'
+        - 'Write-Host "running phase script $ps"'
+        - 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\lab\bin\$ps"'

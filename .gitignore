@@ -1,0 +1,44 @@
+# ---------------------------------------------------------------------------
+# Never commit local state, your real variables, plans, build artifacts, or
+# anything that could carry credentials. See README "What is NOT in this repo".
+# ---------------------------------------------------------------------------
+
+# Terraform working dir, state, locks
+**/.terraform/*
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Your real variables (keep only the .example)
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Plans / build artifacts
+tfplan*
+*.tfplan
+plan.txt
+*.zip
+
+# Credentials / secrets / env exports
+.env
+*.env
+*.env.*
+*c.env
+credentials
+credentials.json
+*.pem
+*.ppk
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
