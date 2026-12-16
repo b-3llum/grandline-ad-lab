@@ -180,6 +180,45 @@ aws secretsmanager get-secret-value \
   --secret-id grandline-lab/cp-student-local --query SecretString --output text
 ```
 
+## Turn the lab off and on (save money)
+
+Stopped instances bill only for their disks, so **shut the lab down whenever you
+step away** and start it back up when you return — no need to destroy and rebuild.
+These act on everything tagged `project=grandline-lab`. Run them in a `bash`-style
+shell (Git Bash or WSL on Windows):
+
+```bash
+# STOP everything
+aws ec2 stop-instances --region us-east-1 --instance-ids $(aws ec2 describe-instances \
+  --region us-east-1 --filters "Name=tag:project,Values=grandline-lab" \
+  "Name=instance-state-name,Values=running" \
+  --query "Reservations[].Instances[].InstanceId" --output text)
+
+# START everything
+aws ec2 start-instances --region us-east-1 --instance-ids $(aws ec2 describe-instances \
+  --region us-east-1 --filters "Name=tag:project,Values=grandline-lab" \
+  "Name=instance-state-name,Values=stopped" \
+  --query "Reservations[].Instances[].InstanceId" --output text)
+
+# CHECK state + public IPs
+aws ec2 describe-instances --region us-east-1 \
+  --filters "Name=tag:project,Values=grandline-lab" \
+  --query "Reservations[].Instances[].{Name:Tags[?Key=='Name']|[0].Value,State:State.Name,PublicIP:PublicIpAddress}" \
+  --output table
+```
+
+- Give the boxes **~3–5 min** after starting to boot and reconnect to SSM.
+- **Public IPs change on every start** — re-check with the status command and RDP
+  to the attacker box's new IP (your `/32` rule keeps working).
+- A **nightly auto-stop Lambda** already powers the lab down for you; these are for
+  stopping sooner or starting back up.
+- **Tight on vCPU quota?** Start only the boxes you need by replacing the START
+  filter's state line with
+  `"Name=tag:Name,Values=cp-dc,cp-ci,cp-adminsrv,cp-student"` (the early-chain subset).
+
+> **On Windows:** run these in **Git Bash or WSL**. PowerShell doesn't split the
+> `$(...)` output into separate IDs, so the one-liners won't work as-is there.
+
 ## When your IP changes
 
 ```bash
