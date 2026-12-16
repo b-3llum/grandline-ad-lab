@@ -1,3 +1,5 @@
+![Grandline AD Lab](assets/banner.jpg)
+
 # grandline-ad-lab
 
 A **deliberately vulnerable** Active Directory lab you deploy into your **own AWS
