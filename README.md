@@ -1,221 +1,209 @@
 # grandline-ad-lab
 
-A deploy-it-yourself, **deliberately vulnerable** multi-forest Active Directory
-lab for **AWS**, built entirely from code. Terraform stands up the
-infrastructure; AWS SSM documents running PowerShell build the AD layer in
-reboot-driven, self-validating phases. You get a three-domain environment
-(two-forest, with a bidirectional forest trust) full of classic, chainable
-misconfigurations to practise against — in your own account, behind a security
-group locked to your own IP. Deploy it with or without an AI agent.
+A **deliberately vulnerable** Active Directory lab you deploy into your **own AWS
+account** and hack for practice. Two forests, three domains, a forest trust, and
+a chain of classic misconfigurations — from a Jenkins foothold all the way to
+Enterprise Admin.
 
-The hosts are named after *One Piece* (worldgov / cipherpol / wano); the attack
-paths are the real ones.
+Everything is code: **Terraform** builds the AWS side, and **PowerShell run over
+AWS SSM** builds the Windows/AD side in small, resumable steps. Deploy it
+yourself by hand, or hand the repo to an AI agent.
 
----
-
-## ⚠️ Read this first — ethics, legal, safety
-
-> **This lab is DELIBERATELY VULNERABLE by design.** Every machine is
-> intentionally misconfigured so you can practise attacking it.
->
-> - **Isolated lab use only.** Deploy it only into an AWS account you own and
->   that holds **nothing else of value**. Treat the whole environment as hostile.
-> - **Never expose it to the internet.** RDP is pinned to a single `/32` (your
->   own IP) via `var.my_home_ip`, which has **no default** on purpose. **Never**
->   set it to `0.0.0.0/0` and never widen the security group. Do not put these
->   machines on a public-facing network or peer them into anything real.
-> - **Only attack what you own.** The techniques here are for use **against this
->   lab only**, or against systems you are explicitly authorised to test. Do not
->   replicate these configurations on any production or shared system.
-> - **You assume all responsibility.** This software is provided "as is", with no
->   warranty, under the MIT License. The author is not liable for any misuse,
->   damage, cost, or consequence of deploying or using it. You are responsible
->   for your AWS spend, your account's security, and your own actions.
-> - **Not affiliated.** This is an independent, hobby lab. It is **not affiliated
->   with, sponsored by, or endorsed by Altered Security** or any certification
->   body, and it bundles **no** third-party course material or tooling. The
->   attack *techniques* are industry-standard; bring your own offensive tools.
-
-If you don't agree with all of the above, don't deploy it.
+> Hosts are named after *One Piece* (worldgov / cipherpol / wano). The attacks
+> are the real thing.
 
 ---
 
-## What it is
+## 🚨 Please read before you deploy
 
-| Host | Private IP | Type | Role |
-|------|-----------|------|------|
-| wg-dc | 172.16.1.10 | t3.small (Core) | `worldgov.local` forest root DC + DNS |
-| cp-dc | 172.16.2.10 | t3.small (Core) | `cipherpol.worldgov.local` child DC + DNS + AD CS |
-| cp-ci | 172.16.3.11 | t3.small (Core) | Jenkins LTS on :8080 (weak admin) |
-| cp-adminsrv | 172.16.2.11 | t3.small (Core) | AppLocker GPO (bypassable) + unconstrained delegation |
-| cp-mgmt | 172.16.2.12 | t3.small (Full) | SQL 2019, Kerberoastable svc acct, DB link, DA session |
-| wano-dc | 172.16.4.10 | c7i-flex.large (Core) | `wano.local` forest root DC + DNS + SQL 2019 (wano-sql) |
-| cp-student | 172.16.3.100 | t3.small (Full) | Your attacker foothold (hardened, strong password) |
+**This lab is broken on purpose.** Treat it as hostile and keep it private.
 
-VPC `172.16.0.0/16`, one public subnet. Bidirectional **forest trust**
-`worldgov.local` ⇄ `wano.local`; parent/child trust `worldgov.local` ⇄
-`cipherpol.worldgov.local`. Only `cp-student` has a public IP (your RDP);
-everything else is reached over the lab-internal security group.
+- ✅ Deploy **only** into an AWS account you own that holds nothing else important.
+- ✅ RDP is locked to **your IP only** (`my_home_ip`, a `/32` with no default).
+- ❌ **Never** open it to the internet. Never set `0.0.0.0/0`. Never peer it into a real network.
+- ❌ Only use these techniques against **this lab** (or systems you're authorized to test).
+- ⚖️ **You own the risk** — your AWS bill, your account's safety, your actions. MIT license, no warranty.
+- 🧭 **Not affiliated** with, sponsored by, or endorsed by Altered Security or any
+  certification body. No course material or third-party tools are included —
+  bring your own.
 
-## What you'll practise
+If you're not on board with all of that, don't deploy it.
 
-A full, chainable path from a foothold to forest root:
+---
 
-- **Jenkins foothold** — weak admin creds + a build step that runs commands → first shell.
-- **AppLocker bypass** — an enforced policy on the `DevOps` OU with a user-writable path gap.
-- **Unconstrained delegation** — on `cp-adminsrv`'s computer object → TGT capture.
-- **Kerberoasting** — a domain SQL service account with an SPN and a crackable password.
-- **SQL abuse & linked-server hop** — `xp_cmdshell` on `cp-mgmt`, then a linked server across the forest trust into `wano.local`.
-- **Credential theft** — a Domain Admin logon session (scheduled task) leaving DA creds in memory on `cp-mgmt`.
-- **AD CS ESC3** — an Enrollment-Agent template enrollable by Domain Users.
-- **Child → parent / cross-forest** — DCSync, child-to-root escalation to Enterprise Admin, and the forest-trust branch into `wano`.
+## What's in the lab
 
-## Prerequisites
+| Host | IP | Role |
+|------|----|------|
+| **wg-dc** | 172.16.1.10 | `worldgov.local` forest root DC |
+| **cp-dc** | 172.16.2.10 | `cipherpol.worldgov.local` child DC + AD CS |
+| **cp-ci** | 172.16.3.11 | Jenkins (weak admin) on :8080 |
+| **cp-adminsrv** | 172.16.2.11 | AppLocker (bypassable) + unconstrained delegation |
+| **cp-mgmt** | 172.16.2.12 | SQL 2019, Kerberoastable account, DB link, DA session |
+| **wano-dc** | 172.16.4.10 | `wano.local` second forest + SQL |
+| **cp-student** | 172.16.3.100 | **Your attacker box** (the only one you RDP to) |
 
-- An **AWS account you own** (ideally a throwaway / Free-plan account with
-  credits) and a **non-root IAM principal** to deploy with.
-- **Terraform** ≥ 1.6 and **AWS CLI v2**, both authenticated to that account.
-- A Windows RDP client to reach `cp-student`.
-- Your own offensive tooling (PowerView, Rubeus, Certify, mimikatz, etc.) — this
-  repo does **not** ship any.
+A bidirectional **forest trust** links `worldgov.local` ⇄ `wano.local`.
 
-### ❗ EC2 vCPU quota — check this BEFORE deploying
+## What you'll get to practice
 
-The full lab runs **7 instances = ~14 running vCPUs**. New AWS accounts often
-start with an **On-Demand Standard vCPU limit of only 5–8** (Service Quotas →
-EC2 → *Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances*,
-`L-1216C47A`). **Request an increase to 16 and wait for it to be granted before
-deploying the full fleet** — increases can take anywhere from minutes to a day.
+Start on `cp-student` and work your way up:
 
-Under a tight quota you can stage the build with `var.active_hosts` (launch only
-the DCs first, run phases 1–4, then re-apply with all hosts once the increase
-lands). See the variable's docs in `terraform/variables.tf`.
+1. **Jenkins** weak creds → run a command → first shell
+2. **AppLocker bypass** via a writable-path gap
+3. **Unconstrained delegation** → capture a TGT
+4. **Kerberoasting** a SQL service account (crackable offline)
+5. **SQL `xp_cmdshell` + a linked-server hop** across the forest trust into `wano`
+6. **Credential theft** — a Domain Admin session left in memory
+7. **AD CS ESC3** certificate abuse
+8. **Child → parent → Enterprise Admin**, plus the cross-forest branch
 
-## Cost & keeping it cheap
+---
 
-Tested on the **AWS Free plan in us-east-1**. Rough order of magnitude on
-on-demand pricing (check current rates for your region):
+## Before you start
 
-- **Running:** the fleet is ~13 vCPUs of `t3.small` + one `c7i-flex.large`.
-  Expect a few US dollars **per day** while everything is powered on. Stop the
-  lab when you're not using it.
-- **Stopped:** you pay only for the gp3 root volumes (~$0.08/GB-month, ~$2–3 per
-  host per month) — auto-assigned public IPs are released on stop, so no IP
-  charge while off.
-- **Nightly auto-stop Lambda** (`grandline-lab-autostop`, an EventBridge cron)
-  stops every `project=grandline-lab` instance so a lab left on overnight doesn't
-  keep burning money. Invoke on demand:
-  `aws lambda invoke --function-name grandline-lab-autostop /dev/stdout`.
-- **Budget** `grandline-lab-monthly` raises alerts (set
-  `budget_notification_emails` to get them by email).
+You need:
 
-`terraform destroy` removes **everything** — you pay nothing to keep it idle as
-code.
+- An **AWS account you own** (a throwaway / Free-plan account with credits is ideal)
+- A **non-root IAM user** to deploy with
+- **Terraform ≥ 1.6** and **AWS CLI v2**, both logged in
+- An **RDP client** for the attacker box
+- Your own tools (PowerView, Rubeus, Certify, mimikatz, …) — not included
 
-## Quickstart (no AI)
+### ⚠️ Check your vCPU quota first
+
+The full lab is **7 instances ≈ 14 running vCPUs**. New AWS accounts are often
+capped at **5–8**. Before deploying everything:
+
+> Service Quotas → EC2 → **Running On-Demand Standard instances** (`L-1216C47A`)
+> → request an increase to **16** and wait for approval (minutes to a day).
+
+Tight on quota? You can bring the lab up in stages with `active_hosts` in
+`terraform/variables.tf` (DCs first, the rest after the increase lands).
+
+### 💸 What it costs
+
+Tested on the **AWS Free plan in `us-east-1`**.
+
+- **On:** a few dollars a day while all boxes run — so turn it off when you're done.
+- **Off:** just the disks (~$2–3/host/month); public IPs are released when stopped.
+- A **nightly auto-stop Lambda** powers everything down so a forgotten lab won't drain your credits.
+- `terraform destroy` deletes it all — an idle lab-as-code costs nothing.
+
+---
+
+## Deploy it (by hand)
+
+**1. Set your IP and confirm you're not root**
 
 ```bash
 cd terraform
 cp terraform.tfvars.example terraform.tfvars
-#   edit terraform.tfvars: set my_home_ip to YOUR.IP/32  (curl -s https://checkip.amazonaws.com)
+# edit terraform.tfvars → set my_home_ip to YOUR IP:
+#   curl -s https://checkip.amazonaws.com    # → put <that>/32
 
-# make sure you are NOT the account root user:
-aws sts get-caller-identity          # ARN must not end in :root
-
-terraform init
-terraform apply                      # creates the VPC, instances, secrets, SSM docs, Lambda, budget
+aws sts get-caller-identity                  # the ARN must NOT end in :root
 ```
 
-Then drive the AD layer phase by phase. `terraform output phase_commands` prints
-the exact `aws ssm send-command` lines **with real instance IDs**. Each phase is
-idempotent and resumes across the promotion reboots — run it, watch the box,
-confirm the gate, then run the next.
+**2. Build the AWS side**
 
-| Phase | Script | Gate you confirm |
-|-------|--------|------------------|
-| 1 | `phase1_wg_dc.ps1` on wg-dc | `dcdiag` clean; FQDN resolves |
-| 2 | `terraform apply -var="use_dc_dns=true"`, then `phase2_dns_forwarders.ps1` on hosts | hosts resolve `worldgov.local` |
-| 3 | `phase3_cp_dc.ps1` on cp-dc | `nltest /domain_trusts` shows parent-child |
-| 4 | `phase4_wano_dc.ps1` on wano-dc | trust both ways; wano-sql running |
-| 5 | `phase5_join_members.ps1` on cp-ci, cp-adminsrv, cp-mgmt | `Test-ComputerSecureChannel` True each |
-| 6 | `phase6_misconfigs.ps1` on cp-dc, then on cp-ci/cp-adminsrv/cp-mgmt | each objective check below |
-| 7 | `phase7_cp-student.ps1` on cp-student | RDP from your IP works |
-| 8 (optional) | `phase8_timesync.ps1` (all), `phase8_foothold_dc.ps1` (cp-dc), `phase8_foothold_cp-student.ps1` (cp-student) | domain foothold user can query AD |
+```bash
+terraform init
+terraform apply          # VPC, instances, secrets, SSM docs, auto-stop Lambda, budget
+```
 
-Watch a phase:
+**3. Build the AD side, one phase at a time**
+
+Run `terraform output phase_commands` — it prints the exact
+`aws ssm send-command` lines with your real instance IDs. Each phase is safe to
+re-run and resumes itself across the reboots. Run one, check its result, move on:
+
+| # | Run | You should see |
+|---|-----|----------------|
+| 1 | `phase1_wg_dc.ps1` on wg-dc | `dcdiag` clean; the DC resolves its own name |
+| 2 | `terraform apply -var="use_dc_dns=true"`, then `phase2_dns_forwarders.ps1` | hosts resolve `worldgov.local` |
+| 3 | `phase3_cp_dc.ps1` on cp-dc | `nltest /domain_trusts` shows the parent-child trust |
+| 4 | `phase4_wano_dc.ps1` on wano-dc | trust both ways; SQL running |
+| 5 | `phase5_join_members.ps1` on cp-ci, cp-adminsrv, cp-mgmt | `Test-ComputerSecureChannel` = True |
+| 6 | `phase6_misconfigs.ps1` on cp-dc, then the member boxes | the checks below pass |
+| 7 | `phase7_cp-student.ps1` on cp-student | you can RDP in from your IP |
+| 8 *(optional)* | the `phase8_*` scripts | time sync + a domain-user foothold on cp-student |
+
+Watch a phase while it runs:
+
 ```bash
 aws ssm list-command-invocations --command-id <id> --details --region <your-region>
-# on-box log: C:\lab\log\phaseN.log  (via Run Command or Session Manager)
+# on the box: C:\lab\log\phaseN.log
 ```
 
-### Phase 6 objective checks
-- **Jenkins:** `http://172.16.3.11:8080` reachable; the weak admin logs in; the `run-command` job runs `whoami`.
-- **AppLocker:** `Get-AppLockerPolicy -Effective` on cp-adminsrv shows the Exe rules incl. the writable `%WINDIR%\Temp\*` gap.
+<details>
+<summary><b>Phase 6 — how to confirm each misconfiguration</b></summary>
+
+- **Jenkins:** `http://172.16.3.11:8080` loads; the weak admin logs in; the `run-command` job runs `whoami`.
+- **AppLocker:** `Get-AppLockerPolicy -Effective` on cp-adminsrv shows the Exe rules and the writable `%WINDIR%\Temp\*` gap.
 - **Delegation:** `Get-ADComputer CPADMINSRV -Properties TrustedForDelegation` → `True`.
-- **Kerberoast:** `setspn -Q MSSQLSvc/cp-mgmt.cipherpol.worldgov.local:1433` resolves to the svc account; roast + crack offline.
-- **DB link:** on cp-mgmt SQL, `SELECT * FROM OPENQUERY(WANO_SQL, 'SELECT @@version')` reaches wano-sql.
-- **ESC3:** your enumeration tool finds template `ESC3-EnrollmentAgent`, enrollable by Domain Users.
-- **DA session:** on cp-mgmt, the `DailyAdminTask` runs as a Domain Admin → DA creds resident.
+- **Kerberoast:** `setspn -Q MSSQLSvc/cp-mgmt.cipherpol.worldgov.local:1433` resolves to the service account.
+- **DB link:** on cp-mgmt, `SELECT * FROM OPENQUERY(WANO_SQL, 'SELECT @@version')` reaches wano-sql.
+- **ESC3:** your tooling finds the `ESC3-EnrollmentAgent` template, enrollable by Domain Users.
+- **DA session:** on cp-mgmt, `DailyAdminTask` runs as a Domain Admin → DA creds in memory.
 
-## Deploy with an AI agent
+</details>
 
-Point your coding agent (Claude Code, Cursor, Codex, Gemini CLI, …) at this repo
-and tell it to build the lab. It should read **[`LAB_BRIEF.md`](LAB_BRIEF.md)**
-(the full build brief) and **[`AGENTS.md`](AGENTS.md)** (the safety rules) first.
-The brief is written so an agent can build end to end, validating each phase's
-gate, stopping only if it's about to run as root or a gate fails twice.
+---
 
-## Passwords / secrets
+## Getting your passwords
 
-Every credential is a `random_password` generated by Terraform into AWS Secrets
-Manager under `grandline-lab/…` (nothing is stored in this repo). Two accounts
-are **intentionally weak** so Kerberoast/Jenkins are solvable offline
-(`grandline-lab/svc-mssql`, `grandline-lab/jenkins-admin`); everything else is
-28 random characters.
+Every password is generated by Terraform into **AWS Secrets Manager** under
+`grandline-lab/…` (nothing is stored in this repo). Two are weak **on purpose**
+so Kerberoast/Jenkins are solvable.
 
 ```bash
+# list them
 aws secretsmanager list-secrets \
   --query "SecretList[?starts_with(Name,'grandline-lab/')].Name" --output text
+
+# read one (e.g. the attacker box local admin)
 aws secretsmanager get-secret-value \
   --secret-id grandline-lab/cp-student-local --query SecretString --output text
 ```
-`terraform output secret_arns` lists them all.
 
-## Re-pin your IP when it changes
+## When your IP changes
 
 ```bash
 cd terraform
 terraform apply -var="my_home_ip=$(curl -s https://checkip.amazonaws.com)/32"
 ```
-Only the RDP ingress rule changes.
 
-## Teardown
+## Tear it all down
 
 ```bash
 cd terraform && terraform destroy
 ```
-Removes everything — instances, VPC, security group, Lambda, budget, the S3
-bucket (`force_destroy`), and all secrets (0-day recovery window). State is local
-and fully rebuildable from these files, so nothing lingers to bill you.
 
-## What is NOT in this repo
+Removes everything — instances, VPC, Lambda, budget, S3 bucket, and all secrets.
+Nothing is left to bill you.
 
-By design, to keep it safe and portable: no Terraform state, no real
-`terraform.tfvars`, no plan files, no provider binaries, no Lambda zip (Terraform
-builds it), no credentials or `.env` files, and no third-party offensive tools or
-copyrighted course material. See `.gitignore`.
+---
 
-## Layout
+## Deploy it with an AI agent
+
+Point your coding agent (Claude Code, Cursor, Codex, Gemini CLI, …) at this repo
+and tell it to build the lab. Start it on **[`README_AI.md`](README_AI.md)** —
+the agent-facing guide with the safety rules and the full build brief.
+
+## Repo layout
 
 ```
-terraform/   infra: VPC, subnet, SG, IAM, AMIs, instances, secrets, S3,
-             SSM launcher doc, auto-stop Lambda, budget, outputs
-  templates/ user_data bootstrap + SSM launcher YAML
-  lambda/    autostop.py
-ssm/         phase scripts (resume-across-reboot PowerShell) + lib/labcommon.ps1
-inventory.csv   the host model (source of the Terraform hosts map)
-LAB_BRIEF.md    full build brief for an AI agent (or a human)
-AGENTS.md       safety rules for AI agents
-README.md       this file
-LICENSE         MIT
+terraform/        all the AWS infrastructure (+ templates/ and lambda/)
+ssm/              the phase-by-phase PowerShell (+ lib/labcommon.ps1)
+inventory.csv     the host list that drives the Terraform host map
+README.md         this file (for humans)
+README_AI.md      guide for AI agents
+LAB_BRIEF.md      the full, detailed build brief
+AGENTS.md         pointer that agent tools auto-discover
+LICENSE           MIT
 ```
+
+*Not included (by design): Terraform state, your real `terraform.tfvars`, plan
+files, provider binaries, the Lambda zip, any credentials, and any third-party
+tools or course material.*
