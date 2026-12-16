@@ -68,9 +68,13 @@ You need:
 
 - An **AWS account you own** (a throwaway / Free-plan account with credits is ideal)
 - A **non-root IAM user** to deploy with
-- **Terraform ≥ 1.6** and **AWS CLI v2**, both logged in
-- An **RDP client** for the attacker box
-- Your own tools (PowerView, Rubeus, Certify, mimikatz, …) — not included
+- **Terraform ≥ 1.6**, **AWS CLI v2**, and **git** installed
+- Your AWS CLI **signed in** to that account — run `aws configure` (access keys)
+  or `aws sso login` (IAM Identity Center), then confirm with
+  `aws sts get-caller-identity`
+- An **RDP client** for the attacker box (built into Windows; `Remmina` /
+  Microsoft Remote Desktop elsewhere)
+- Your own offensive tools (PowerView, Rubeus, Certify, mimikatz, …) — not included
 
 ### ⚠️ Check your vCPU quota first
 
@@ -96,25 +100,32 @@ Tested on the **AWS Free plan in `us-east-1`**.
 
 ## Deploy it (by hand)
 
-**1. Set your IP and confirm you're not root**
+**1. Get the code and sign in to AWS**
+
+```bash
+git clone https://github.com/b-3llum/grandline-ad-lab.git
+cd grandline-ad-lab
+
+aws sts get-caller-identity   # must succeed, and the ARN must NOT end in :root
+```
+
+**2. Set your home IP**
 
 ```bash
 cd terraform
 cp terraform.tfvars.example terraform.tfvars
-# edit terraform.tfvars → set my_home_ip to YOUR IP:
+# edit terraform.tfvars → set my_home_ip to YOUR public IP:
 #   curl -s https://checkip.amazonaws.com    # → put <that>/32
-
-aws sts get-caller-identity                  # the ARN must NOT end in :root
 ```
 
-**2. Build the AWS side**
+**3. Build the AWS side**
 
 ```bash
 terraform init
 terraform apply          # VPC, instances, secrets, SSM docs, auto-stop Lambda, budget
 ```
 
-**3. Build the AD side, one phase at a time**
+**4. Build the AD side, one phase at a time**
 
 Run `terraform output phase_commands` — it prints the exact
 `aws ssm send-command` lines with your real instance IDs. Each phase is safe to
